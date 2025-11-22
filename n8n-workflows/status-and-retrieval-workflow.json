@@ -1,0 +1,266 @@
+{
+  "name": "Analysis Status & Report Retrieval",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "status/:sessionId",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-check-status",
+      "name": "Webhook: Check Status",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 200],
+      "webhookId": "check-analysis-status"
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "reports",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-list-reports",
+      "name": "Webhook: List Reports",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 400],
+      "webhookId": "list-user-reports"
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "report/:sessionId",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-download-report",
+      "name": "Webhook: Download Report",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 600],
+      "webhookId": "download-report"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate authentication token\nconst authHeader = $input.first().json.headers.authorization;\n\nif (!authHeader || !authHeader.startsWith('Bearer ')) {\n  throw new Error('Missing or invalid authentication token');\n}\n\nconst token = authHeader.replace('Bearer ', '');\n\n// Decode token (in production, properly verify JWT)\ntry {\n  const payload = JSON.parse(Buffer.from(token, 'base64').toString());\n  \n  // Check if token is expired\n  if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {\n    throw new Error('Token expired');\n  }\n  \n  return {\n    json: {\n      userId: payload.userId,\n      email: payload.email,\n      sessionId: $input.first().json.params.sessionId\n    }\n  };\n} catch (error) {\n  throw new Error('Invalid token');\n}"
+      },
+      "id": "validate-auth-status",
+      "name": "Code: Validate Auth (Status)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 200]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT session_id, user_id, email, input_type, risk_category, risk_score, compliance_score, non_conformities_count, created_at, status FROM compliance_reports WHERE session_id = $1 AND user_id = $2 LIMIT 1",
+        "options": {
+          "queryParameters": {
+            "parameters": [
+              {
+                "parameter": "={{ $json.sessionId }}"
+              },
+              {
+                "parameter": "={{ $json.userId }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "get-report-status",
+      "name": "Database: Get Report Status",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [650, 200],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-db",
+          "name": "PostgreSQL Database"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"data\": {\n    \"sessionId\": \"{{ $json.session_id }}\",\n    \"status\": \"{{ $json.status || 'completed' }}\",\n    \"createdAt\": \"{{ $json.created_at }}\",\n    \"analysis\": {\n      \"inputType\": \"{{ $json.input_type }}\",\n      \"riskCategory\": \"{{ $json.risk_category }}\",\n      \"riskScore\": {{ $json.risk_score }},\n      \"complianceScore\": {{ $json.compliance_score }},\n      \"nonConformitiesCount\": {{ $json.non_conformities_count }}\n    }\n  }\n}",
+        "options": {}
+      },
+      "id": "respond-status",
+      "name": "Respond: Status Info",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [850, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate authentication token\nconst authHeader = $input.first().json.headers.authorization;\n\nif (!authHeader || !authHeader.startsWith('Bearer ')) {\n  throw new Error('Missing or invalid authentication token');\n}\n\nconst token = authHeader.replace('Bearer ', '');\n\ntry {\n  const payload = JSON.parse(Buffer.from(token, 'base64').toString());\n  \n  if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {\n    throw new Error('Token expired');\n  }\n  \n  const query = $input.first().json.query || {};\n  \n  return {\n    json: {\n      userId: payload.userId,\n      email: payload.email,\n      limit: parseInt(query.limit) || 10,\n      offset: parseInt(query.offset) || 0\n    }\n  };\n} catch (error) {\n  throw new Error('Invalid token');\n}"
+      },
+      "id": "validate-auth-list",
+      "name": "Code: Validate Auth (List)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT session_id, input_type, risk_category, risk_score, compliance_score, non_conformities_count, created_at, status FROM compliance_reports WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
+        "options": {
+          "queryParameters": {
+            "parameters": [
+              {
+                "parameter": "={{ $json.userId }}"
+              },
+              {
+                "parameter": "={{ $json.limit }}"
+              },
+              {
+                "parameter": "={{ $json.offset }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "list-user-reports",
+      "name": "Database: List User Reports",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [650, 400],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-db",
+          "name": "PostgreSQL Database"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format the list of reports\nconst reports = items.map(item => ({\n  sessionId: item.json.session_id,\n  inputType: item.json.input_type,\n  riskCategory: item.json.risk_category,\n  riskScore: item.json.risk_score,\n  complianceScore: item.json.compliance_score,\n  nonConformitiesCount: item.json.non_conformities_count,\n  createdAt: item.json.created_at,\n  status: item.json.status || 'completed'\n}));\n\nreturn {\n  json: {\n    success: true,\n    data: {\n      reports: reports,\n      count: reports.length,\n      offset: items[0]?.json.offset || 0,\n      limit: items[0]?.json.limit || 10\n    }\n  }\n};"
+      },
+      "id": "format-report-list",
+      "name": "Code: Format Report List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "respond-report-list",
+      "name": "Respond: Report List",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1050, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate authentication token\nconst authHeader = $input.first().json.headers.authorization;\n\nif (!authHeader || !authHeader.startsWith('Bearer ')) {\n  throw new Error('Missing or invalid authentication token');\n}\n\nconst token = authHeader.replace('Bearer ', '');\n\ntry {\n  const payload = JSON.parse(Buffer.from(token, 'base64').toString());\n  \n  if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {\n    throw new Error('Token expired');\n  }\n  \n  return {\n    json: {\n      userId: payload.userId,\n      email: payload.email,\n      sessionId: $input.first().json.params.sessionId\n    }\n  };\n} catch (error) {\n  throw new Error('Invalid token');\n}"
+      },
+      "id": "validate-auth-download",
+      "name": "Code: Validate Auth (Download)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 600]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT session_id, user_id, analysis_data, remediation_data, created_at FROM compliance_reports WHERE session_id = $1 AND user_id = $2 LIMIT 1",
+        "options": {
+          "queryParameters": {
+            "parameters": [
+              {
+                "parameter": "={{ $json.sessionId }}"
+              },
+              {
+                "parameter": "={{ $json.userId }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "get-full-report",
+      "name": "Database: Get Full Report",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [650, 600],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-db",
+          "name": "PostgreSQL Database"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse stored JSON data and prepare for PDF regeneration\nconst reportData = items[0].json;\n\nif (!reportData || !reportData.session_id) {\n  throw new Error('Report not found');\n}\n\nconst analysisData = JSON.parse(reportData.analysis_data);\nconst remediationData = JSON.parse(reportData.remediation_data);\n\nreturn {\n  json: {\n    sessionId: reportData.session_id,\n    riskAnalysis: analysisData,\n    remediationPlan: remediationData,\n    createdAt: reportData.created_at,\n    email: items[0].json.email\n  }\n};"
+      },
+      "id": "parse-report-data",
+      "name": "Code: Parse Report Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 600]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"data\": {\n    \"sessionId\": \"{{ $json.sessionId }}\",\n    \"createdAt\": \"{{ $json.createdAt }}\",\n    \"analysis\": {{ JSON.stringify($json.riskAnalysis) }},\n    \"remediation\": {{ JSON.stringify($json.remediationPlan) }}\n  },\n  \"message\": \"Use this data to regenerate the PDF report or display in your frontend\"\n}",
+        "options": {}
+      },
+      "id": "respond-report-data",
+      "name": "Respond: Report Data",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1050, 600]
+    }
+  ],
+  "connections": {
+    "Webhook: Check Status": {
+      "main": [[{"node": "Code: Validate Auth (Status)", "type": "main", "index": 0}]]
+    },
+    "Code: Validate Auth (Status)": {
+      "main": [[{"node": "Database: Get Report Status", "type": "main", "index": 0}]]
+    },
+    "Database: Get Report Status": {
+      "main": [[{"node": "Respond: Status Info", "type": "main", "index": 0}]]
+    },
+    "Webhook: List Reports": {
+      "main": [[{"node": "Code: Validate Auth (List)", "type": "main", "index": 0}]]
+    },
+    "Code: Validate Auth (List)": {
+      "main": [[{"node": "Database: List User Reports", "type": "main", "index": 0}]]
+    },
+    "Database: List User Reports": {
+      "main": [[{"node": "Code: Format Report List", "type": "main", "index": 0}]]
+    },
+    "Code: Format Report List": {
+      "main": [[{"node": "Respond: Report List", "type": "main", "index": 0}]]
+    },
+    "Webhook: Download Report": {
+      "main": [[{"node": "Code: Validate Auth (Download)", "type": "main", "index": 0}]]
+    },
+    "Code: Validate Auth (Download)": {
+      "main": [[{"node": "Database: Get Full Report", "type": "main", "index": 0}]]
+    },
+    "Database: Get Full Report": {
+      "main": [[{"node": "Code: Parse Report Data", "type": "main", "index": 0}]]
+    },
+    "Code: Parse Report Data": {
+      "main": [[{"node": "Respond: Report Data", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": ["status", "reports", "retrieval"],
+  "triggerCount": 3,
+  "updatedAt": "2024-11-22T00:00:00.000Z",
+  "versionId": "1"
+}

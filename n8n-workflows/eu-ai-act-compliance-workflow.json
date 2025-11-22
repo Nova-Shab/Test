@@ -1,0 +1,383 @@
+{
+  "name": "EU AI Act Compliance Analysis Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-act-analysis",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhook-analysis-trigger",
+      "name": "Webhook: Analysis Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "eu-ai-act-analysis"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate authentication token\nconst authHeader = $input.first().json.headers.authorization;\nconst body = JSON.parse($input.first().json.body);\n\nif (!authHeader || !authHeader.startsWith('Bearer ')) {\n  throw new Error('Missing or invalid authentication token');\n}\n\nconst token = authHeader.replace('Bearer ', '');\n\n// In production, validate token against database\n// For now, we'll accept any token starting with 'Bearer '\n\nreturn {\n  json: {\n    userId: body.userId || 'anonymous',\n    email: body.email,\n    inputType: body.inputType, // 'url' or 'description'\n    inputData: body.inputData, // URL or description text\n    sessionId: `${Date.now()}_${body.userId || 'anon'}`,\n    timestamp: new Date().toISOString()\n  }\n};"
+      },
+      "id": "validate-auth",
+      "name": "Code: Validate Authentication",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\": \"processing\", \"message\": \"Your AI system is being analyzed for EU AI Act compliance. You will receive an email with the report.\", \"sessionId\": \"{{ $json.sessionId }}\"}",
+        "options": {}
+      },
+      "id": "respond-initial",
+      "name": "Respond: Analysis Started",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.inputType }}",
+              "operation": "equals",
+              "value2": "url"
+            }
+          ]
+        }
+      },
+      "id": "check-input-type",
+      "name": "If: Is URL or Description?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.inputData }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": false,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "fetch-website",
+      "name": "HTTP: Fetch Website Content",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1050, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract text content from HTML\nconst html = $input.first().json.data || '';\n\n// Simple HTML tag removal\nconst text = html\n  .replace(/<script[^>]*>.*?<\\/script>/gis, '')\n  .replace(/<style[^>]*>.*?<\\/style>/gis, '')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\n// Limit to first 15000 characters for analysis\nconst limitedText = text.substring(0, 15000);\n\nreturn {\n  json: {\n    ...items[0].json,\n    extractedContent: limitedText,\n    contentSource: 'website',\n    originalUrl: items[0].json.inputData\n  }\n};"
+      },
+      "id": "extract-website-content",
+      "name": "Code: Extract Website Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 200]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "extractedContent",
+              "name": "extractedContent",
+              "value": "={{ $json.inputData }}",
+              "type": "string"
+            },
+            {
+              "id": "contentSource",
+              "name": "contentSource",
+              "value": "description",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "use-description",
+      "name": "Set: Use Description",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [1050, 400]
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "model": "gpt-4-turbo-preview",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an expert EU AI Act compliance analyst. Your task is to analyze AI systems and classify them according to the EU AI Act risk categories.\n\nRisk Categories:\n1. UNACCEPTABLE RISK: AI systems that pose a threat to people's safety, livelihoods and rights (e.g., social scoring, real-time biometric identification in public spaces, manipulative AI)\n2. HIGH RISK: AI systems used in critical areas like healthcare, education, employment, law enforcement, critical infrastructure, migration management\n3. LIMITED RISK: AI systems with transparency obligations (e.g., chatbots, emotion recognition, biometric categorization)\n4. MINIMAL RISK: AI systems with no specific restrictions (e.g., AI-enabled video games, spam filters)\n\nYou must:\n- Classify the AI system into the correct risk category\n- Identify all potential non-conformities with EU AI Act requirements\n- Provide specific article references from the EU AI Act\n- Be thorough and conservative in your assessment"
+            },
+            {
+              "role": "user",
+              "content": "Analyze the following AI system for EU AI Act compliance:\n\nContent Source: {{ $json.contentSource }}\n{{ $json.contentSource === 'website' ? 'Website URL: ' + $json.originalUrl : '' }}\n\nAI System Description/Content:\n{{ $json.extractedContent }}\n\nProvide a comprehensive analysis in the following JSON format:\n{\n  \"riskCategory\": \"UNACCEPTABLE_RISK|HIGH_RISK|LIMITED_RISK|MINIMAL_RISK\",\n  \"riskCategoryReason\": \"Detailed explanation of why this category was assigned\",\n  \"aiSystemType\": \"Brief description of the AI system type\",\n  \"aiSystemPurpose\": \"Identified purpose of the AI system\",\n  \"applicableUseCases\": [\"List of applicable use cases from EU AI Act\"],\n  \"riskScore\": 1-100,\n  \"nonConformities\": [\n    {\n      \"id\": \"NC-001\",\n      \"severity\": \"CRITICAL|HIGH|MEDIUM|LOW\",\n      \"title\": \"Brief title of non-conformity\",\n      \"description\": \"Detailed description\",\n      \"articleReference\": \"EU AI Act Article reference\",\n      \"requirement\": \"The specific requirement that is not met\"\n    }\n  ],\n  \"complianceScore\": 1-100,\n  \"overallAssessment\": \"Executive summary of findings\"\n}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 4000
+        }
+      },
+      "id": "ai-risk-classification",
+      "name": "OpenAI: Risk Classification",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1450, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-credentials",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse the AI analysis response\nconst response = $input.first().json.choices[0].message.content;\nlet analysis;\n\ntry {\n  // Extract JSON from potential markdown code blocks\n  const jsonMatch = response.match(/```json\\s*([\\s\\S]*?)\\s*```/) || response.match(/```\\s*([\\s\\S]*?)\\s*```/);\n  const jsonStr = jsonMatch ? jsonMatch[1] : response;\n  analysis = JSON.parse(jsonStr);\n} catch (error) {\n  // If parsing fails, try to parse the entire response\n  analysis = JSON.parse(response);\n}\n\nreturn {\n  json: {\n    ...items[0].json,\n    riskAnalysis: analysis\n  }\n};"
+      },
+      "id": "parse-risk-analysis",
+      "name": "Code: Parse Risk Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1650, 300]
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "model": "gpt-4-turbo-preview",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an EU AI Act compliance consultant. Generate specific, actionable remediation measures for each identified non-conformity. Each measure should include:\n- Specific actions to take\n- Timeline estimate\n- Priority level\n- Required resources\n- Success criteria"
+            },
+            {
+              "role": "user",
+              "content": "Generate detailed remediation measures for the following non-conformities:\n\nAI System Type: {{ $json.riskAnalysis.aiSystemType }}\nRisk Category: {{ $json.riskAnalysis.riskCategory }}\n\nNon-Conformities:\n{{ JSON.stringify($json.riskAnalysis.nonConformities, null, 2) }}\n\nProvide a comprehensive action plan in JSON format:\n{\n  \"remediationPlan\": [\n    {\n      \"nonConformityId\": \"NC-001\",\n      \"measures\": [\n        {\n          \"measureId\": \"M-001\",\n          \"title\": \"Measure title\",\n          \"description\": \"Detailed description of the measure\",\n          \"priority\": \"CRITICAL|HIGH|MEDIUM|LOW\",\n          \"timelineEstimate\": \"Estimated time to complete\",\n          \"requiredResources\": [\"List of required resources\"],\n          \"specificActions\": [\"Step 1\", \"Step 2\", \"Step 3\"],\n          \"successCriteria\": [\"Criterion 1\", \"Criterion 2\"],\n          \"estimatedCost\": \"Cost range if applicable\",\n          \"responsibleRole\": \"Who should handle this\"\n        }\n      ]\n    }\n  ],\n  \"implementationStrategy\": \"Overall strategy for implementing all measures\",\n  \"quickWins\": [\"List of measures that can be implemented quickly\"],\n  \"longTermInitiatives\": [\"List of complex measures requiring more time\"]\n}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.4,
+          "maxTokens": 3000
+        }
+      },
+      "id": "generate-remediation",
+      "name": "OpenAI: Generate Remediation Plan",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1850, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-credentials",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse the remediation plan response\nconst response = $input.first().json.choices[0].message.content;\nlet remediationPlan;\n\ntry {\n  const jsonMatch = response.match(/```json\\s*([\\s\\S]*?)\\s*```/) || response.match(/```\\s*([\\s\\S]*?)\\s*```/);\n  const jsonStr = jsonMatch ? jsonMatch[1] : response;\n  remediationPlan = JSON.parse(jsonStr);\n} catch (error) {\n  remediationPlan = JSON.parse(response);\n}\n\nreturn {\n  json: {\n    ...items[0].json,\n    remediationPlan: remediationPlan\n  }\n};"
+      },
+      "id": "parse-remediation",
+      "name": "Code: Parse Remediation Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2050, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate comprehensive HTML report for PDF conversion\nconst data = $input.first().json;\nconst analysis = data.riskAnalysis;\nconst remediation = data.remediationPlan;\n\n// Helper function to get risk category badge color\nfunction getRiskColor(category) {\n  const colors = {\n    'UNACCEPTABLE_RISK': '#d32f2f',\n    'HIGH_RISK': '#f57c00',\n    'LIMITED_RISK': '#fbc02d',\n    'MINIMAL_RISK': '#388e3c'\n  };\n  return colors[category] || '#757575';\n}\n\n// Helper function to get severity badge color\nfunction getSeverityColor(severity) {\n  const colors = {\n    'CRITICAL': '#d32f2f',\n    'HIGH': '#f57c00',\n    'MEDIUM': '#fbc02d',\n    'LOW': '#388e3c'\n  };\n  return colors[severity] || '#757575';\n}\n\nconst html = `\n<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\">\n  <style>\n    * { margin: 0; padding: 0; box-sizing: border-box; }\n    body {\n      font-family: 'Helvetica Neue', Arial, sans-serif;\n      line-height: 1.6;\n      color: #333;\n      background: #fff;\n    }\n    .page {\n      padding: 40px;\n      max-width: 210mm;\n      margin: 0 auto;\n    }\n    .header {\n      border-bottom: 4px solid #1976d2;\n      padding-bottom: 20px;\n      margin-bottom: 30px;\n    }\n    .header h1 {\n      color: #1976d2;\n      font-size: 28px;\n      margin-bottom: 10px;\n    }\n    .header .subtitle {\n      color: #666;\n      font-size: 14px;\n    }\n    .meta-info {\n      background: #f5f5f5;\n      padding: 20px;\n      border-radius: 8px;\n      margin-bottom: 30px;\n    }\n    .meta-info table {\n      width: 100%;\n      border-collapse: collapse;\n    }\n    .meta-info td {\n      padding: 8px;\n      border-bottom: 1px solid #e0e0e0;\n    }\n    .meta-info td:first-child {\n      font-weight: bold;\n      width: 30%;\n      color: #555;\n    }\n    .risk-badge {\n      display: inline-block;\n      padding: 8px 16px;\n      border-radius: 20px;\n      color: white;\n      font-weight: bold;\n      font-size: 14px;\n    }\n    .section {\n      margin-bottom: 35px;\n      page-break-inside: avoid;\n    }\n    .section-title {\n      font-size: 20px;\n      color: #1976d2;\n      margin-bottom: 15px;\n      padding-bottom: 8px;\n      border-bottom: 2px solid #e3f2fd;\n    }\n    .subsection-title {\n      font-size: 16px;\n      color: #424242;\n      margin: 20px 0 10px 0;\n      font-weight: 600;\n    }\n    .score-container {\n      display: flex;\n      justify-content: space-around;\n      margin: 20px 0;\n    }\n    .score-box {\n      text-align: center;\n      padding: 20px;\n      background: #f5f5f5;\n      border-radius: 8px;\n      flex: 1;\n      margin: 0 10px;\n    }\n    .score-box .score-value {\n      font-size: 48px;\n      font-weight: bold;\n      color: #1976d2;\n    }\n    .score-box .score-label {\n      font-size: 14px;\n      color: #666;\n      margin-top: 8px;\n    }\n    .non-conformity {\n      background: #fff;\n      border: 1px solid #e0e0e0;\n      border-left: 4px solid #f57c00;\n      padding: 20px;\n      margin-bottom: 20px;\n      border-radius: 4px;\n      page-break-inside: avoid;\n    }\n    .non-conformity.critical {\n      border-left-color: #d32f2f;\n      background: #ffebee;\n    }\n    .non-conformity.high {\n      border-left-color: #f57c00;\n      background: #fff3e0;\n    }\n    .non-conformity.medium {\n      border-left-color: #fbc02d;\n      background: #fffde7;\n    }\n    .non-conformity.low {\n      border-left-color: #388e3c;\n      background: #e8f5e9;\n    }\n    .nc-header {\n      display: flex;\n      justify-content: space-between;\n      align-items: center;\n      margin-bottom: 12px;\n    }\n    .nc-title {\n      font-size: 16px;\n      font-weight: bold;\n      color: #212121;\n    }\n    .severity-badge {\n      padding: 4px 12px;\n      border-radius: 12px;\n      color: white;\n      font-size: 12px;\n      font-weight: bold;\n    }\n    .nc-content p {\n      margin: 8px 0;\n      color: #424242;\n    }\n    .nc-label {\n      font-weight: 600;\n      color: #666;\n    }\n    .measure-card {\n      background: #f9f9f9;\n      border: 1px solid #e0e0e0;\n      padding: 18px;\n      margin-bottom: 15px;\n      border-radius: 4px;\n      page-break-inside: avoid;\n    }\n    .measure-header {\n      display: flex;\n      justify-content: space-between;\n      align-items: center;\n      margin-bottom: 12px;\n    }\n    .measure-title {\n      font-size: 15px;\n      font-weight: bold;\n      color: #1976d2;\n    }\n    .priority-badge {\n      padding: 4px 10px;\n      border-radius: 10px;\n      font-size: 11px;\n      font-weight: bold;\n      color: white;\n    }\n    .measure-content {\n      margin-top: 10px;\n    }\n    .measure-content p {\n      margin: 8px 0;\n      font-size: 14px;\n    }\n    .action-list, .resource-list, .criteria-list {\n      margin: 10px 0;\n      padding-left: 20px;\n    }\n    .action-list li, .resource-list li, .criteria-list li {\n      margin: 5px 0;\n      font-size: 14px;\n      color: #424242;\n    }\n    .timeline {\n      background: #e3f2fd;\n      padding: 8px 12px;\n      border-radius: 4px;\n      display: inline-block;\n      margin: 8px 0;\n      font-size: 13px;\n      color: #1565c0;\n      font-weight: 600;\n    }\n    .footer {\n      margin-top: 50px;\n      padding-top: 20px;\n      border-top: 2px solid #e0e0e0;\n      font-size: 12px;\n      color: #666;\n      text-align: center;\n    }\n    .summary-box {\n      background: #e3f2fd;\n      padding: 20px;\n      border-radius: 8px;\n      margin: 20px 0;\n      border-left: 4px solid #1976d2;\n    }\n    .summary-box p {\n      margin: 8px 0;\n      line-height: 1.8;\n    }\n    @media print {\n      .page { padding: 20px; }\n      .non-conformity, .measure-card { page-break-inside: avoid; }\n    }\n  </style>\n</head>\n<body>\n  <div class=\"page\">\n    <!-- Header -->\n    <div class=\"header\">\n      <h1>EU AI Act Compliance Report</h1>\n      <div class=\"subtitle\">Comprehensive Analysis & Remediation Plan</div>\n    </div>\n\n    <!-- Meta Information -->\n    <div class=\"meta-info\">\n      <table>\n        <tr>\n          <td>Report ID:</td>\n          <td>${data.sessionId}</td>\n        </tr>\n        <tr>\n          <td>Generated:</td>\n          <td>${new Date().toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}</td>\n        </tr>\n        <tr>\n          <td>Analysis Type:</td>\n          <td>${data.contentSource === 'website' ? 'Website Analysis' : 'Description Analysis'}</td>\n        </tr>\n        ${data.contentSource === 'website' ? `\n        <tr>\n          <td>Website URL:</td>\n          <td>${data.originalUrl || 'N/A'}</td>\n        </tr>\n        ` : ''}\n        <tr>\n          <td>User Email:</td>\n          <td>${data.email}</td>\n        </tr>\n      </table>\n    </div>\n\n    <!-- Executive Summary -->\n    <div class=\"section\">\n      <h2 class=\"section-title\">Executive Summary</h2>\n      <div style=\"margin: 20px 0;\">\n        <strong>Risk Category:</strong><br>\n        <span class=\"risk-badge\" style=\"background-color: ${getRiskColor(analysis.riskCategory)};\">\n          ${analysis.riskCategory.replace(/_/g, ' ')}\n        </span>\n      </div>\n      <div class=\"summary-box\">\n        <p>${analysis.overallAssessment}</p>\n      </div>\n    </div>\n\n    <!-- Scores -->\n    <div class=\"section\">\n      <h2 class=\"section-title\">Compliance Metrics</h2>\n      <div class=\"score-container\">\n        <div class=\"score-box\">\n          <div class=\"score-value\">${analysis.riskScore}</div>\n          <div class=\"score-label\">Risk Score</div>\n        </div>\n        <div class=\"score-box\">\n          <div class=\"score-value\">${analysis.complianceScore}</div>\n          <div class=\"score-label\">Compliance Score</div>\n        </div>\n        <div class=\"score-box\">\n          <div class=\"score-value\">${analysis.nonConformities.length}</div>\n          <div class=\"score-label\">Non-Conformities</div>\n        </div>\n      </div>\n    </div>\n\n    <!-- AI System Details -->\n    <div class=\"section\">\n      <h2 class=\"section-title\">AI System Analysis</h2>\n      <p><strong>System Type:</strong> ${analysis.aiSystemType}</p>\n      <p><strong>Purpose:</strong> ${analysis.aiSystemPurpose}</p>\n      <p><strong>Risk Category Rationale:</strong></p>\n      <p style=\"margin: 10px 0; padding: 15px; background: #f5f5f5; border-radius: 4px;\">\n        ${analysis.riskCategoryReason}\n      </p>\n      ${analysis.applicableUseCases && analysis.applicableUseCases.length > 0 ? `\n      <p><strong>Applicable Use Cases:</strong></p>\n      <ul style=\"margin: 10px 0; padding-left: 30px;\">\n        ${analysis.applicableUseCases.map(useCase => `<li>${useCase}</li>`).join('')}\n      </ul>\n      ` : ''}\n    </div>\n\n    <!-- Non-Conformities -->\n    <div class=\"section\">\n      <h2 class=\"section-title\">Identified Non-Conformities</h2>\n      ${analysis.nonConformities.length === 0 ? \n        '<p style=\"padding: 20px; background: #e8f5e9; border-radius: 4px; color: #2e7d32;\">✓ No non-conformities identified. The AI system appears to be compliant with EU AI Act requirements.</p>' :\n        analysis.nonConformities.map((nc, idx) => `\n        <div class=\"non-conformity ${nc.severity.toLowerCase()}\">\n          <div class=\"nc-header\">\n            <div class=\"nc-title\">${nc.id}: ${nc.title}</div>\n            <span class=\"severity-badge\" style=\"background-color: ${getSeverityColor(nc.severity)};\">\n              ${nc.severity}\n            </span>\n          </div>\n          <div class=\"nc-content\">\n            <p><span class=\"nc-label\">Description:</span> ${nc.description}</p>\n            <p><span class=\"nc-label\">Legal Reference:</span> ${nc.articleReference}</p>\n            <p><span class=\"nc-label\">Requirement:</span> ${nc.requirement}</p>\n          </div>\n        </div>\n        `).join('')\n      }\n    </div>\n\n    <!-- Remediation Plan -->\n    ${analysis.nonConformities.length > 0 ? `\n    <div class=\"section\">\n      <h2 class=\"section-title\">Remediation Action Plan</h2>\n      \n      <h3 class=\"subsection-title\">Implementation Strategy</h3>\n      <p style=\"padding: 15px; background: #f5f5f5; border-radius: 4px; margin-bottom: 20px;\">\n        ${remediation.implementationStrategy}\n      </p>\n\n      ${remediation.quickWins && remediation.quickWins.length > 0 ? `\n      <h3 class=\"subsection-title\">Quick Wins</h3>\n      <ul style=\"margin: 10px 0 20px 30px;\">\n        ${remediation.quickWins.map(win => `<li>${win}</li>`).join('')}\n      </ul>\n      ` : ''}\n\n      <h3 class=\"subsection-title\">Detailed Remediation Measures</h3>\n      ${remediation.remediationPlan.map(plan => `\n        <div style=\"margin-bottom: 30px;\">\n          <h4 style=\"color: #1976d2; margin-bottom: 15px;\">Non-Conformity: ${plan.nonConformityId}</h4>\n          ${plan.measures.map((measure, idx) => `\n            <div class=\"measure-card\">\n              <div class=\"measure-header\">\n                <div class=\"measure-title\">${measure.measureId}: ${measure.title}</div>\n                <span class=\"priority-badge\" style=\"background-color: ${getSeverityColor(measure.priority)};\">\n                  ${measure.priority}\n                </span>\n              </div>\n              <div class=\"measure-content\">\n                <p><strong>Description:</strong> ${measure.description}</p>\n                \n                <div class=\"timeline\">⏱️ Timeline: ${measure.timelineEstimate}</div>\n                ${measure.estimatedCost ? `<div class=\"timeline\">💰 Estimated Cost: ${measure.estimatedCost}</div>` : ''}\n                ${measure.responsibleRole ? `<div class=\"timeline\">👤 Responsible: ${measure.responsibleRole}</div>` : ''}\n                \n                ${measure.specificActions && measure.specificActions.length > 0 ? `\n                <p style=\"margin-top: 12px;\"><strong>Specific Actions:</strong></p>\n                <ol class=\"action-list\">\n                  ${measure.specificActions.map(action => `<li>${action}</li>`).join('')}\n                </ol>\n                ` : ''}\n                \n                ${measure.requiredResources && measure.requiredResources.length > 0 ? `\n                <p style=\"margin-top: 12px;\"><strong>Required Resources:</strong></p>\n                <ul class=\"resource-list\">\n                  ${measure.requiredResources.map(resource => `<li>${resource}</li>`).join('')}\n                </ul>\n                ` : ''}\n                \n                ${measure.successCriteria && measure.successCriteria.length > 0 ? `\n                <p style=\"margin-top: 12px;\"><strong>Success Criteria:</strong></p>\n                <ul class=\"criteria-list\">\n                  ${measure.successCriteria.map(criteria => `<li>${criteria}</li>`).join('')}\n                </ul>\n                ` : ''}\n              </div>\n            </div>\n          `).join('')}\n        </div>\n      `).join('')}\n\n      ${remediation.longTermInitiatives && remediation.longTermInitiatives.length > 0 ? `\n      <h3 class=\"subsection-title\">Long-Term Initiatives</h3>\n      <ul style=\"margin: 10px 0 20px 30px;\">\n        ${remediation.longTermInitiatives.map(initiative => `<li>${initiative}</li>`).join('')}\n      </ul>\n      ` : ''}\n    </div>\n    ` : ''}\n\n    <!-- Footer -->\n    <div class=\"footer\">\n      <p><strong>Disclaimer:</strong> This report is generated by an automated AI system and should be reviewed by qualified legal counsel specializing in EU AI Act compliance. The analysis is based on publicly available information and may not reflect the complete operational context of your AI system.</p>\n      <p style=\"margin-top: 10px;\">Generated by EU AI Act Compliance Analyzer | Report ID: ${data.sessionId}</p>\n      <p>© ${new Date().getFullYear()} | For questions, contact: ${data.email}</p>\n    </div>\n  </div>\n</body>\n</html>\n`;\n\nreturn {\n  json: {\n    ...items[0].json,\n    reportHtml: html,\n    reportFileName: `EU_AI_Act_Report_${data.sessionId}.pdf`\n  }\n};"
+      },
+      "id": "generate-html-report",
+      "name": "Code: Generate HTML Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2250, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api.html2pdf.app/v1/generate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"html\": {{ JSON.stringify($json.reportHtml) }},\n  \"format\": \"A4\",\n  \"printBackground\": true,\n  \"margin\": {\n    \"top\": \"20mm\",\n    \"right\": \"15mm\",\n    \"bottom\": \"20mm\",\n    \"left\": \"15mm\"\n  }\n}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",\n              "outputPropertyName\": \"pdfData\"\n            }\n          }\n        }\n      },
+      "id": "convert-to-pdf",
+      "name": "HTTP: Convert HTML to PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [2450, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "html2pdf-api",
+          "name": "HTML2PDF API Key"
+        }
+      },
+      "notes": "Alternative: Use Puppeteer or wkhtmltopdf for self-hosted PDF generation"
+    },
+    {
+      "parameters": {
+        "fromEmail": "compliance@your-domain.com",
+        "toEmail": "={{ $json.email }}",
+        "subject": "EU AI Act Compliance Report - {{ $json.sessionId }}",
+        "emailType": "html",
+        "message": "<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }\n    .container { max-width: 600px; margin: 0 auto; padding: 20px; }\n    .header { background: linear-gradient(135deg, #1976d2 0%, #1565c0 100%); color: white; padding: 30px; border-radius: 10px 10px 0 0; text-align: center; }\n    .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }\n    .risk-badge { display: inline-block; padding: 10px 20px; border-radius: 20px; color: white; font-weight: bold; margin: 15px 0; }\n    .stats-box { background: white; padding: 20px; border-radius: 8px; margin: 20px 0; }\n    .stat-item { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #e0e0e0; }\n    .stat-label { font-weight: bold; color: #666; }\n    .stat-value { color: #1976d2; font-weight: bold; }\n    .button { display: inline-block; padding: 15px 30px; background: #1976d2; color: white; text-decoration: none; border-radius: 5px; font-weight: bold; margin-top: 20px; }\n    .footer { margin-top: 30px; padding-top: 20px; border-top: 2px solid #e0e0e0; font-size: 12px; color: #666; }\n  </style>\n</head>\n<body>\n  <div class=\"container\">\n    <div class=\"header\">\n      <h1>📋 Your EU AI Act Compliance Report is Ready</h1>\n      <p>Complete Analysis & Remediation Plan</p>\n    </div>\n    <div class=\"content\">\n      <p>Hello,</p>\n      <p>Your AI system has been analyzed for compliance with the EU AI Act. Please find your comprehensive report attached to this email.</p>\n      \n      <h3>Analysis Summary:</h3>\n      <div style=\"margin: 15px 0;\">\n        <strong>Risk Category:</strong><br>\n        <span class=\"risk-badge\" style=\"background-color: {{ $json.riskAnalysis.riskCategory === 'UNACCEPTABLE_RISK' ? '#d32f2f' : ($json.riskAnalysis.riskCategory === 'HIGH_RISK' ? '#f57c00' : ($json.riskAnalysis.riskCategory === 'LIMITED_RISK' ? '#fbc02d' : '#388e3c')) }};\">\n          {{ $json.riskAnalysis.riskCategory.replace(/_/g, ' ') }}\n        </span>\n      </div>\n\n      <div class=\"stats-box\">\n        <div class=\"stat-item\">\n          <span class=\"stat-label\">Risk Score:</span>\n          <span class=\"stat-value\">{{ $json.riskAnalysis.riskScore }}/100</span>\n        </div>\n        <div class=\"stat-item\">\n          <span class=\"stat-label\">Compliance Score:</span>\n          <span class=\"stat-value\">{{ $json.riskAnalysis.complianceScore }}/100</span>\n        </div>\n        <div class=\"stat-item\">\n          <span class=\"stat-label\">Non-Conformities Identified:</span>\n          <span class=\"stat-value\">{{ $json.riskAnalysis.nonConformities.length }}</span>\n        </div>\n        <div class=\"stat-item\" style=\"border-bottom: none;\">\n          <span class=\"stat-label\">Remediation Measures:</span>\n          <span class=\"stat-value\">{{ $json.remediationPlan.remediationPlan.reduce((total, plan) => total + plan.measures.length, 0) }}</span>\n        </div>\n      </div>\n\n      <p><strong>AI System Type:</strong> {{ $json.riskAnalysis.aiSystemType }}</p>\n      <p><strong>Analysis Date:</strong> {{ $now.toLocaleString() }}</p>\n\n      <p style=\"margin-top: 25px;\">The attached PDF report includes:</p>\n      <ul style=\"margin-left: 30px; line-height: 2;\">\n        <li>Detailed risk classification analysis</li>\n        <li>Complete list of non-conformities with legal references</li>\n        <li>Comprehensive remediation action plan</li>\n        <li>Implementation timeline and resource requirements</li>\n        <li>Priority-based recommendations</li>\n      </ul>\n\n      <div style=\"background: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0; border-radius: 4px;\">\n        <strong>⚠️ Important:</strong> This automated analysis should be reviewed by qualified legal counsel specializing in EU AI Act compliance before making any compliance decisions.\n      </div>\n\n      <p style=\"margin-top: 25px;\">If you have questions about your report or need assistance with implementation, please don't hesitate to contact our compliance team.</p>\n\n      <div class=\"footer\">\n        <p><strong>Report ID:</strong> {{ $json.sessionId }}</p>\n        <p>This is an automated email. Please do not reply directly to this message.</p>\n        <p>© {{ $now.format('yyyy') }} EU AI Act Compliance Analyzer</p>\n      </div>\n    </div>\n  </div>\n</body>\n</html>",
+        "options": {
+          "attachments": "pdfData",
+          "fileName": "={{ $json.reportFileName }}"
+        }
+      },
+      "id": "send-report-email",
+      "name": "Email: Send Compliance Report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [2650, 300],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "compliance_reports",
+        "columns": {
+          "mappings": [
+            {
+              "column": "session_id",
+              "value": "={{ $json.sessionId }}"
+            },
+            {
+              "column": "user_id",
+              "value": "={{ $json.userId }}"
+            },
+            {
+              "column": "email",
+              "value": "={{ $json.email }}"
+            },
+            {
+              "column": "input_type",
+              "value": "={{ $json.contentSource }}"
+            },
+            {
+              "column": "risk_category",
+              "value": "={{ $json.riskAnalysis.riskCategory }}"
+            },
+            {
+              "column": "risk_score",
+              "value": "={{ $json.riskAnalysis.riskScore }}"
+            },
+            {
+              "column": "compliance_score",
+              "value": "={{ $json.riskAnalysis.complianceScore }}"
+            },
+            {
+              "column": "non_conformities_count",
+              "value": "={{ $json.riskAnalysis.nonConformities.length }}"
+            },
+            {
+              "column": "analysis_data",
+              "value": "={{ JSON.stringify($json.riskAnalysis) }}"
+            },
+            {
+              "column": "remediation_data",
+              "value": "={{ JSON.stringify($json.remediationPlan) }}"
+            },
+            {
+              "column": "created_at",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "save-to-database",
+      "name": "Database: Save Report",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [2850, 300],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-db",
+          "name": "PostgreSQL Database"
+        }
+      },
+      "notes": "Store report for later retrieval. Optional - can be removed if not needed."
+    }
+  ],
+  "connections": {
+    "Webhook: Analysis Request": {
+      "main": [[{"node": "Code: Validate Authentication", "type": "main", "index": 0}]]
+    },
+    "Code: Validate Authentication": {
+      "main": [[{"node": "Respond: Analysis Started", "type": "main", "index": 0}]]
+    },
+    "Respond: Analysis Started": {
+      "main": [[{"node": "If: Is URL or Description?", "type": "main", "index": 0}]]
+    },
+    "If: Is URL or Description?": {
+      "main": [
+        [{"node": "HTTP: Fetch Website Content", "type": "main", "index": 0}],
+        [{"node": "Set: Use Description", "type": "main", "index": 0}]
+      ]
+    },
+    "HTTP: Fetch Website Content": {
+      "main": [[{"node": "Code: Extract Website Content", "type": "main", "index": 0}]]
+    },
+    "Code: Extract Website Content": {
+      "main": [[{"node": "OpenAI: Risk Classification", "type": "main", "index": 0}]]
+    },
+    "Set: Use Description": {
+      "main": [[{"node": "OpenAI: Risk Classification", "type": "main", "index": 0}]]
+    },
+    "OpenAI: Risk Classification": {
+      "main": [[{"node": "Code: Parse Risk Analysis", "type": "main", "index": 0}]]
+    },
+    "Code: Parse Risk Analysis": {
+      "main": [[{"node": "OpenAI: Generate Remediation Plan", "type": "main", "index": 0}]]
+    },
+    "OpenAI: Generate Remediation Plan": {
+      "main": [[{"node": "Code: Parse Remediation Plan", "type": "main", "index": 0}]]
+    },
+    "Code: Parse Remediation Plan": {
+      "main": [[{"node": "Code: Generate HTML Report", "type": "main", "index": 0}]]
+    },
+    "Code: Generate HTML Report": {
+      "main": [[{"node": "HTTP: Convert HTML to PDF", "type": "main", "index": 0}]]
+    },
+    "HTTP: Convert HTML to PDF": {
+      "main": [[{"node": "Email: Send Compliance Report", "type": "main", "index": 0}]]
+    },
+    "Email: Send Compliance Report": {
+      "main": [[{"node": "Database: Save Report", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": ["compliance", "eu-ai-act", "analysis"],
+  "triggerCount": 1,
+  "updatedAt": "2024-11-22T00:00:00.000Z",
+  "versionId": "1"
+}

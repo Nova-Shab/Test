@@ -1,0 +1,281 @@
+{
+  "name": "User Authentication & Management",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "auth/register",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-register",
+      "name": "Webhook: Register",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 200],
+      "webhookId": "user-register"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "auth/login",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-login",
+      "name": "Webhook: Login",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 400],
+      "webhookId": "user-login"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate registration input\nconst body = $input.first().json.body;\n\nconst errors = [];\n\nif (!body.email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(body.email)) {\n  errors.push('Valid email is required');\n}\n\nif (!body.password || body.password.length < 8) {\n  errors.push('Password must be at least 8 characters');\n}\n\nif (!body.firstName || body.firstName.trim().length === 0) {\n  errors.push('First name is required');\n}\n\nif (!body.lastName || body.lastName.trim().length === 0) {\n  errors.push('Last name is required');\n}\n\nif (!body.organization || body.organization.trim().length === 0) {\n  errors.push('Organization name is required');\n}\n\nif (errors.length > 0) {\n  throw new Error(JSON.stringify({ errors }));\n}\n\nconst crypto = require('crypto');\n\n// Hash password (in production, use bcrypt)\nconst salt = crypto.randomBytes(16).toString('hex');\nconst hash = crypto.pbkdf2Sync(body.password, salt, 1000, 64, 'sha512').toString('hex');\n\nreturn {\n  json: {\n    email: body.email.toLowerCase().trim(),\n    firstName: body.firstName.trim(),\n    lastName: body.lastName.trim(),\n    organization: body.organization.trim(),\n    passwordHash: hash,\n    passwordSalt: salt,\n    userId: crypto.randomUUID(),\n    createdAt: new Date().toISOString()\n  }\n};"
+      },
+      "id": "validate-registration",
+      "name": "Code: Validate Registration",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 200]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "users",
+        "columns": {
+          "mappings": [
+            {
+              "column": "user_id",
+              "value": "={{ $json.userId }}"
+            },
+            {
+              "column": "email",
+              "value": "={{ $json.email }}"
+            },
+            {
+              "column": "first_name",
+              "value": "={{ $json.firstName }}"
+            },
+            {
+              "column": "last_name",
+              "value": "={{ $json.lastName }}"
+            },
+            {
+              "column": "organization",
+              "value": "={{ $json.organization }}"
+            },
+            {
+              "column": "password_hash",
+              "value": "={{ $json.passwordHash }}"
+            },
+            {
+              "column": "password_salt",
+              "value": "={{ $json.passwordSalt }}"
+            },
+            {
+              "column": "created_at",
+              "value": "={{ $json.createdAt }}"
+            },
+            {
+              "column": "is_active",
+              "value": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "create-user",
+      "name": "Database: Create User",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [650, 200],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-db",
+          "name": "PostgreSQL Database"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate JWT token\nconst crypto = require('crypto');\n\nconst userId = items[0].json.userId;\nconst email = items[0].json.email;\n\n// In production, use a proper JWT library like jsonwebtoken\n// This is a simplified version\nconst payload = {\n  userId: userId,\n  email: email,\n  iat: Math.floor(Date.now() / 1000),\n  exp: Math.floor(Date.now() / 1000) + (24 * 60 * 60) // 24 hours\n};\n\nconst token = Buffer.from(JSON.stringify(payload)).toString('base64');\n\nreturn {\n  json: {\n    userId: userId,\n    email: email,\n    token: token,\n    expiresIn: 86400,\n    firstName: items[0].json.firstName,\n    lastName: items[0].json.lastName\n  }\n};"
+      },
+      "id": "generate-token-register",
+      "name": "Code: Generate Auth Token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 200]
+    },
+    {
+      "parameters": {
+        "fromEmail": "noreply@your-domain.com",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Welcome to EU AI Act Compliance Analyzer",
+        "emailType": "html",
+        "message": "<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }\n    .container { max-width: 600px; margin: 0 auto; padding: 20px; }\n    .header { background: linear-gradient(135deg, #1976d2 0%, #1565c0 100%); color: white; padding: 40px; border-radius: 10px 10px 0 0; text-align: center; }\n    .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }\n    .button { display: inline-block; padding: 15px 30px; background: #1976d2; color: white; text-decoration: none; border-radius: 5px; font-weight: bold; margin-top: 20px; }\n    .feature-box { background: white; padding: 15px; margin: 15px 0; border-radius: 5px; border-left: 4px solid #1976d2; }\n    .footer { margin-top: 30px; padding-top: 20px; border-top: 2px solid #e0e0e0; font-size: 12px; color: #666; text-align: center; }\n  </style>\n</head>\n<body>\n  <div class=\"container\">\n    <div class=\"header\">\n      <h1>🎉 Welcome to EU AI Act Compliance!</h1>\n      <p>Your account has been successfully created</p>\n    </div>\n    <div class=\"content\">\n      <p>Hello {{ $json.firstName }},</p>\n      <p>Thank you for registering with EU AI Act Compliance Analyzer! We're excited to help you ensure your AI systems comply with EU regulations.</p>\n      \n      <h3>What you can do now:</h3>\n      <div class=\"feature-box\">\n        <strong>🔍 Analyze AI Systems</strong><br>\n        Submit your website URL or AI system description for comprehensive compliance analysis\n      </div>\n      <div class=\"feature-box\">\n        <strong>📊 Risk Classification</strong><br>\n        Get automated risk category classification according to EU AI Act requirements\n      </div>\n      <div class=\"feature-box\">\n        <strong>📋 Compliance Reports</strong><br>\n        Receive detailed PDF reports with identified non-conformities and remediation plans\n      </div>\n      <div class=\"feature-box\">\n        <strong>✅ Action Plans</strong><br>\n        Get prioritized, actionable measures to achieve compliance\n      </div>\n\n      <p style=\"margin-top: 25px;\">Ready to get started? Log in to your account and submit your first AI system for analysis.</p>\n\n      <div style=\"background: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0; border-radius: 4px;\">\n        <strong>📌 Important:</strong> Keep your login credentials secure. You'll need them to access your compliance reports and analysis history.\n      </div>\n\n      <p>If you have any questions, our support team is here to help!</p>\n\n      <div class=\"footer\">\n        <p><strong>Account Details</strong></p>\n        <p>Email: {{ $json.email }}</p>\n        <p>Organization: {{ $json.organization }}</p>\n        <p style=\"margin-top: 15px;\">© {{ $now.format('yyyy') }} EU AI Act Compliance Analyzer</p>\n      </div>\n    </div>\n  </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "send-welcome-email",
+      "name": "Email: Welcome Message",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1050, 200],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"message\": \"Registration successful\",\n  \"data\": {\n    \"userId\": \"{{ $json.userId }}\",\n    \"email\": \"{{ $json.email }}\",\n    \"firstName\": \"{{ $json.firstName }}\",\n    \"lastName\": \"{{ $json.lastName }}\",\n    \"token\": \"{{ $json.token }}\",\n    \"expiresIn\": {{ $json.expiresIn }}\n  }\n}",
+        "options": {}
+      },
+      "id": "respond-register-success",
+      "name": "Respond: Registration Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1250, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate login input\nconst body = $input.first().json.body;\n\nif (!body.email || !body.password) {\n  throw new Error('Email and password are required');\n}\n\nreturn {\n  json: {\n    email: body.email.toLowerCase().trim(),\n    password: body.password\n  }\n};"
+      },
+      "id": "validate-login",
+      "name": "Code: Validate Login Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT user_id, email, first_name, last_name, organization, password_hash, password_salt, is_active FROM users WHERE email = $1 LIMIT 1",
+        "options": {
+          "queryParameters": {
+            "parameters": [
+              {
+                "parameter": "={{ $json.email }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "lookup-user",
+      "name": "Database: Lookup User",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [650, 400],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-db",
+          "name": "PostgreSQL Database"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify password\nconst crypto = require('crypto');\n\nconst inputPassword = items[0].json.password;\nconst userData = items[1].json;\n\nif (!userData || !userData.user_id) {\n  throw new Error('Invalid email or password');\n}\n\nif (!userData.is_active) {\n  throw new Error('Account is not active');\n}\n\n// Hash the input password with stored salt\nconst hash = crypto.pbkdf2Sync(\n  inputPassword,\n  userData.password_salt,\n  1000,\n  64,\n  'sha512'\n).toString('hex');\n\nif (hash !== userData.password_hash) {\n  throw new Error('Invalid email or password');\n}\n\nreturn {\n  json: {\n    userId: userData.user_id,\n    email: userData.email,\n    firstName: userData.first_name,\n    lastName: userData.last_name,\n    organization: userData.organization\n  }\n};"
+      },
+      "id": "verify-password",
+      "name": "Code: Verify Password",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate JWT token\nconst crypto = require('crypto');\n\nconst userId = items[0].json.userId;\nconst email = items[0].json.email;\n\nconst payload = {\n  userId: userId,\n  email: email,\n  iat: Math.floor(Date.now() / 1000),\n  exp: Math.floor(Date.now() / 1000) + (24 * 60 * 60) // 24 hours\n};\n\nconst token = Buffer.from(JSON.stringify(payload)).toString('base64');\n\nreturn {\n  json: {\n    ...items[0].json,\n    token: token,\n    expiresIn: 86400\n  }\n};"
+      },
+      "id": "generate-token-login",
+      "name": "Code: Generate Auth Token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1050, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE users SET last_login = NOW() WHERE user_id = $1",
+        "options": {
+          "queryParameters": {
+            "parameters": [
+              {
+                "parameter": "={{ $json.userId }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "update-last-login",
+      "name": "Database: Update Last Login",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1250, 400],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-db",
+          "name": "PostgreSQL Database"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"message\": \"Login successful\",\n  \"data\": {\n    \"userId\": \"{{ $json.userId }}\",\n    \"email\": \"{{ $json.email }}\",\n    \"firstName\": \"{{ $json.firstName }}\",\n    \"lastName\": \"{{ $json.lastName }}\",\n    \"organization\": \"{{ $json.organization }}\",\n    \"token\": \"{{ $json.token }}\",\n    \"expiresIn\": {{ $json.expiresIn }}\n  }\n}",
+        "options": {}
+      },
+      "id": "respond-login-success",
+      "name": "Respond: Login Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1450, 400]
+    }
+  ],
+  "connections": {
+    "Webhook: Register": {
+      "main": [[{"node": "Code: Validate Registration", "type": "main", "index": 0}]]
+    },
+    "Code: Validate Registration": {
+      "main": [[{"node": "Database: Create User", "type": "main", "index": 0}]]
+    },
+    "Database: Create User": {
+      "main": [[{"node": "Code: Generate Auth Token", "type": "main", "index": 0}]]
+    },
+    "Code: Generate Auth Token": {
+      "main": [[{"node": "Email: Welcome Message", "type": "main", "index": 0}]]
+    },
+    "Email: Welcome Message": {
+      "main": [[{"node": "Respond: Registration Success", "type": "main", "index": 0}]]
+    },
+    "Webhook: Login": {
+      "main": [[{"node": "Code: Validate Login Input", "type": "main", "index": 0}]]
+    },
+    "Code: Validate Login Input": {
+      "main": [[{"node": "Database: Lookup User", "type": "main", "index": 0}]]
+    },
+    "Database: Lookup User": {
+      "main": [[{"node": "Code: Verify Password", "type": "main", "index": 0}]]
+    },
+    "Code: Verify Password": {
+      "main": [[{"node": "Code: Generate Auth Token", "type": "main", "index": 0}]]
+    },
+    "Code: Generate Auth Token": {
+      "main": [[{"node": "Database: Update Last Login", "type": "main", "index": 0}]]
+    },
+    "Database: Update Last Login": {
+      "main": [[{"node": "Respond: Login Success", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": ["authentication", "user-management"],
+  "triggerCount": 2,
+  "updatedAt": "2024-11-22T00:00:00.000Z",
+  "versionId": "1"
+}
