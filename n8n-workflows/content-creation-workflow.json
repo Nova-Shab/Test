@@ -1,0 +1,626 @@
+{
+  "name": "Instagram Content Creation Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "content-creation",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook: Form Submit",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "webhookId": "content-creation-form"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\": \"success\", \"message\": \"Content wird erstellt. Sie erhalten eine E-Mail zur Freigabe.\", \"requestId\": $json.requestId}",
+        "options": {}
+      },
+      "id": "respond-initial",
+      "name": "Respond: Bestätigung",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        450,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.body.thema }}",
+              "operation": "isNotEmpty"
+            },
+            {
+              "value1": "={{ $json.body.tonalitaet }}",
+              "operation": "isNotEmpty"
+            },
+            {
+              "value1": "={{ $json.body.botschaft }}",
+              "operation": "isNotEmpty"
+            },
+            {
+              "value1": "={{ $json.body.format }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "validate-input",
+      "name": "Validate: Input prüfen",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        650,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "requestId",
+              "name": "requestId",
+              "value": "={{ $now.toISO() }}_{{ $json.body.email }}",
+              "type": "string"
+            },
+            {
+              "id": "thema",
+              "name": "thema",
+              "value": "={{ $json.body.thema }}",
+              "type": "string"
+            },
+            {
+              "id": "tonalitaet",
+              "name": "tonalitaet",
+              "value": "={{ $json.body.tonalitaet }}",
+              "type": "string"
+            },
+            {
+              "id": "botschaft",
+              "name": "botschaft",
+              "value": "={{ $json.body.botschaft }}",
+              "type": "string"
+            },
+            {
+              "id": "ziel",
+              "name": "ziel",
+              "value": "={{ $json.body.ziel }}",
+              "type": "string"
+            },
+            {
+              "id": "format",
+              "name": "format",
+              "value": "={{ $json.body.format }}",
+              "type": "string"
+            },
+            {
+              "id": "keywords",
+              "name": "keywords",
+              "value": "={{ $json.body.keywords }}",
+              "type": "string"
+            },
+            {
+              "id": "userEmail",
+              "name": "userEmail",
+              "value": "={{ $json.body.email }}",
+              "type": "string"
+            },
+            {
+              "id": "instagramUserId",
+              "name": "instagramUserId",
+              "value": "={{ $json.body.instagramUserId }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-variables",
+      "name": "Set: Variablen setzen",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        850,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "model": "gpt-4-turbo-preview",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Du bist ein Social Media Content Creator. Erstelle ansprechende Instagram Captions basierend auf den gegebenen Parametern. Die Caption sollte authentisch, engaging und für Instagram optimiert sein."
+            },
+            {
+              "role": "user",
+              "content": "Erstelle eine Instagram Caption mit folgenden Parametern:\n\nThema: {{ $json.thema }}\nTonalität: {{ $json.tonalitaet }}\nBotschaft: {{ $json.botschaft }}\nZiel: {{ $json.ziel }}\nFormat: {{ $json.format }}\nKeywords: {{ $json.keywords }}\n\nDie Caption sollte:\n- Eine fesselnde Hook in der ersten Zeile haben\n- Die Botschaft klar kommunizieren\n- Einen Call-to-Action enthalten\n- Relevante Hashtags (max. 15) enthalten\n- Für {{ $json.format }} optimiert sein\n\nAntworte im JSON-Format:\n{\n  \"caption\": \"...\",\n  \"hashtags\": [\"#tag1\", \"#tag2\"],\n  \"firstComment\": \"...\"\n}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.8,
+          "maxTokens": 1000
+        }
+      },
+      "id": "generate-text-gpt4",
+      "name": "OpenAI: Caption erstellen",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [
+        1050,
+        200
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-credentials",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json.choices[0].message.content;\nconst content = JSON.parse(response);\n\nreturn {\n  json: {\n    ...items[0].json,\n    generatedCaption: content.caption,\n    generatedHashtags: content.hashtags.join(' '),\n    generatedFirstComment: content.firstComment\n  }\n};"
+      },
+      "id": "parse-gpt-response",
+      "name": "Code: Parse GPT Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "create",
+        "prompt": "={{ \"Create a high-quality, visually appealing Instagram \" + $json.format + \" image for the following concept:\\n\\nTheme: \" + $json.thema + \"\\nMessage: \" + $json.botschaft + \"\\nKeywords: \" + $json.keywords + \"\\n\\nStyle: Professional, modern, Instagram-optimized, \" + $json.tonalitaet + \" tone\" }}",
+        "size": "1024x1024",
+        "quality": "hd",
+        "options": {
+          "style": "vivid"
+        }
+      },
+      "id": "generate-image-dalle",
+      "name": "DALL-E: Bild generieren",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [
+        1450,
+        200
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-credentials",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.data[0].url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "download-image",
+      "name": "HTTP: Bild herunterladen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1650,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "toBase64",
+        "options": {}
+      },
+      "id": "convert-image-base64",
+      "name": "Convert: Bild zu Base64",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1,
+      "position": [
+        1850,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "noreply@your-domain.com",
+        "toEmail": "={{ $json.userEmail }}",
+        "subject": "Content-Freigabe erforderlich: {{ $json.thema }}",
+        "emailType": "html",
+        "message": "<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }\n    .container { max-width: 600px; margin: 0 auto; padding: 20px; }\n    .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; border-radius: 10px 10px 0 0; }\n    .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }\n    .preview-image { max-width: 100%; border-radius: 8px; margin: 20px 0; }\n    .caption-box { background: white; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #667eea; }\n    .button { display: inline-block; padding: 15px 30px; margin: 10px 5px; text-decoration: none; border-radius: 5px; font-weight: bold; }\n    .approve { background: #4CAF50; color: white; }\n    .reject { background: #f44336; color: white; }\n    .metadata { background: white; padding: 15px; border-radius: 8px; margin: 10px 0; }\n  </style>\n</head>\n<body>\n  <div class=\"container\">\n    <div class=\"header\">\n      <h1>🎨 Ihr Content ist bereit!</h1>\n      <p>Bitte prüfen und freigeben Sie Ihren generierten Instagram-Content</p>\n    </div>\n    <div class=\"content\">\n      <h2>Content-Vorschau</h2>\n      \n      <div class=\"metadata\">\n        <strong>📋 Details:</strong><br>\n        <strong>Thema:</strong> {{ $json.thema }}<br>\n        <strong>Format:</strong> {{ $json.format }}<br>\n        <strong>Tonalität:</strong> {{ $json.tonalitaet }}<br>\n        <strong>Ziel:</strong> {{ $json.ziel }}\n      </div>\n\n      <h3>🖼️ Generiertes Bild:</h3>\n      <img src=\"cid:preview-image\" class=\"preview-image\" alt=\"Generated Content\">\n\n      <h3>✍️ Caption:</h3>\n      <div class=\"caption-box\">\n        <p>{{ $json.generatedCaption }}</p>\n        <p style=\"color: #667eea; margin-top: 15px;\">{{ $json.generatedHashtags }}</p>\n      </div>\n\n      <div style=\"text-align: center; margin-top: 30px;\">\n        <a href=\"{{ $json.approvalUrl }}?action=approve&requestId={{ $json.requestId }}\" class=\"button approve\">\n          ✅ Freigeben & Posten\n        </a>\n        <a href=\"{{ $json.approvalUrl }}?action=reject&requestId={{ $json.requestId }}\" class=\"button reject\">\n          ❌ Ablehnen\n        </a>\n      </div>\n\n      <p style=\"margin-top: 30px; font-size: 12px; color: #666;\">\n        Request ID: {{ $json.requestId }}<br>\n        Falls die Buttons nicht funktionieren, kopieren Sie bitte die entsprechende URL:\n      </p>\n      <p style=\"font-size: 11px; color: #999; word-break: break-all;\">\n        Freigabe: {{ $json.approvalUrl }}?action=approve&requestId={{ $json.requestId }}<br>\n        Ablehnen: {{ $json.approvalUrl }}?action=reject&requestId={{ $json.requestId }}\n      </p>\n    </div>\n  </div>\n</body>\n</html>",
+        "options": {
+          "attachments": "={{ $json.binary.data }}",
+          "attachmentsContentId": "preview-image"
+        }
+      },
+      "id": "send-approval-email",
+      "name": "Email: Freigabe-Anfrage",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        2050,
+        200
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "content-approval",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-approval",
+      "name": "Webhook: Freigabe-Antwort",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        2250,
+        200
+      ],
+      "webhookId": "content-approval"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.query.action }}",
+              "operation": "equals",
+              "value2": "approve"
+            }
+          ]
+        }
+      },
+      "id": "check-approval",
+      "name": "If: Freigabe erteilt?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        2450,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "html",
+        "responseBody": "<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    body { font-family: Arial, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }\n    .message { background: white; padding: 50px; border-radius: 15px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,0.2); }\n    .icon { font-size: 64px; margin-bottom: 20px; }\n    h1 { color: #333; margin: 0 0 10px 0; }\n    p { color: #666; font-size: 18px; }\n  </style>\n</head>\n<body>\n  <div class=\"message\">\n    <div class=\"icon\">✅</div>\n    <h1>Content freigegeben!</h1>\n    <p>Ihr Content wird jetzt auf Instagram gepostet.</p>\n    <p style=\"font-size: 14px; margin-top: 20px;\">Sie erhalten eine Bestätigung per E-Mail.</p>\n  </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "respond-approved",
+      "name": "Respond: Freigabe bestätigt",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        2650,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "html",
+        "responseBody": "<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    body { font-family: Arial, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); }\n    .message { background: white; padding: 50px; border-radius: 15px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,0.2); }\n    .icon { font-size: 64px; margin-bottom: 20px; }\n    h1 { color: #333; margin: 0 0 10px 0; }\n    p { color: #666; font-size: 18px; }\n  </style>\n</head>\n<body>\n  <div class=\"message\">\n    <div class=\"icon\">❌</div>\n    <h1>Content abgelehnt</h1>\n    <p>Der Content wurde nicht veröffentlicht.</p>\n    <p style=\"font-size: 14px; margin-top: 20px;\">Sie können einen neuen Content-Request erstellen.</p>\n  </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "respond-rejected",
+      "name": "Respond: Abgelehnt",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        2650,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v18.0/{{ $json.instagramUserId }}/media",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "instagramGraphApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"image_url\": \"{{ $json.imageUrl }}\",\n  \"caption\": \"{{ $json.generatedCaption }}\\n\\n{{ $json.generatedHashtags }}\",\n  \"access_token\": \"{{ $credentials.accessToken }}\"\n}",
+        "options": {}
+      },
+      "id": "create-instagram-container",
+      "name": "Instagram: Container erstellen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        2850,
+        100
+      ],
+      "credentials": {
+        "instagramGraphApi": {
+          "id": "instagram-credentials",
+          "name": "Instagram Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v18.0/{{ $json.instagramUserId }}/media_publish",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "instagramGraphApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"creation_id\": \"{{ $json.id }}\",\n  \"access_token\": \"{{ $credentials.accessToken }}\"\n}",
+        "options": {}
+      },
+      "id": "publish-instagram-post",
+      "name": "Instagram: Post veröffentlichen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        3050,
+        100
+      ],
+      "credentials": {
+        "instagramGraphApi": {
+          "id": "instagram-credentials",
+          "name": "Instagram Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "noreply@your-domain.com",
+        "toEmail": "={{ $json.userEmail }}",
+        "subject": "✅ Ihr Content wurde erfolgreich gepostet!",
+        "emailType": "html",
+        "message": "<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }\n    .container { max-width: 600px; margin: 0 auto; padding: 20px; }\n    .header { background: linear-gradient(135deg, #4CAF50 0%, #45a049 100%); color: white; padding: 30px; border-radius: 10px 10px 0 0; text-align: center; }\n    .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }\n    .success-icon { font-size: 48px; margin-bottom: 10px; }\n    .post-details { background: white; padding: 20px; border-radius: 8px; margin: 20px 0; }\n    .button { display: inline-block; padding: 15px 30px; background: #E1306C; color: white; text-decoration: none; border-radius: 5px; font-weight: bold; margin-top: 20px; }\n  </style>\n</head>\n<body>\n  <div class=\"container\">\n    <div class=\"header\">\n      <div class=\"success-icon\">🎉</div>\n      <h1>Content erfolgreich veröffentlicht!</h1>\n    </div>\n    <div class=\"content\">\n      <p>Großartig! Ihr Content wurde erfolgreich auf Instagram gepostet.</p>\n      \n      <div class=\"post-details\">\n        <h3>📊 Post-Details:</h3>\n        <p><strong>Thema:</strong> {{ $json.thema }}</p>\n        <p><strong>Format:</strong> {{ $json.format }}</p>\n        <p><strong>Post-ID:</strong> {{ $json.id }}</p>\n        <p><strong>Zeitpunkt:</strong> {{ $now.toISO() }}</p>\n      </div>\n\n      <p>Sie können Ihren Post jetzt auf Instagram ansehen und die Performance überwachen.</p>\n\n      <div style=\"text-align: center;\">\n        <a href=\"https://www.instagram.com\" class=\"button\">📱 Auf Instagram ansehen</a>\n      </div>\n\n      <p style=\"margin-top: 30px; font-size: 14px; color: #666;\">\n        Tipp: Die besten Posting-Zeiten für mehr Engagement sind typischerweise zwischen 10-15 Uhr und 19-21 Uhr.\n      </p>\n    </div>\n  </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "send-success-email",
+      "name": "Email: Erfolgsbestätigung",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        3250,
+        100
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "noreply@your-domain.com",
+        "toEmail": "={{ $json.userEmail }}",
+        "subject": "❌ Fehler beim Posten Ihres Contents",
+        "emailType": "html",
+        "message": "<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }\n    .container { max-width: 600px; margin: 0 auto; padding: 20px; }\n    .header { background: linear-gradient(135deg, #f44336 0%, #d32f2f 100%); color: white; padding: 30px; border-radius: 10px 10px 0 0; text-align: center; }\n    .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }\n    .error-icon { font-size: 48px; margin-bottom: 10px; }\n    .error-details { background: white; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #f44336; }\n  </style>\n</head>\n<body>\n  <div class=\"container\">\n    <div class=\"header\">\n      <div class=\"error-icon\">⚠️</div>\n      <h1>Fehler beim Posting</h1>\n    </div>\n    <div class=\"content\">\n      <p>Leider ist beim Veröffentlichen Ihres Contents ein Fehler aufgetreten.</p>\n      \n      <div class=\"error-details\">\n        <h3>Fehlerdetails:</h3>\n        <p><strong>Fehlertyp:</strong> {{ $json.error.name }}</p>\n        <p><strong>Fehlermeldung:</strong> {{ $json.error.message }}</p>\n        <p><strong>Request ID:</strong> {{ $json.requestId }}</p>\n      </div>\n\n      <p>Bitte kontaktieren Sie den Support oder versuchen Sie es später erneut.</p>\n    </div>\n  </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "send-error-email",
+      "name": "Email: Fehler-Benachrichtigung",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        3250,
+        300
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: Form Submit": {
+      "main": [
+        [
+          {
+            "node": "Respond: Bestätigung",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond: Bestätigung": {
+      "main": [
+        [
+          {
+            "node": "Validate: Input prüfen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate: Input prüfen": {
+      "main": [
+        [
+          {
+            "node": "Set: Variablen setzen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set: Variablen setzen": {
+      "main": [
+        [
+          {
+            "node": "OpenAI: Caption erstellen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: Caption erstellen": {
+      "main": [
+        [
+          {
+            "node": "Code: Parse GPT Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse GPT Response": {
+      "main": [
+        [
+          {
+            "node": "DALL-E: Bild generieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DALL-E: Bild generieren": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Bild herunterladen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Bild herunterladen": {
+      "main": [
+        [
+          {
+            "node": "Convert: Bild zu Base64",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert: Bild zu Base64": {
+      "main": [
+        [
+          {
+            "node": "Email: Freigabe-Anfrage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email: Freigabe-Anfrage": {
+      "main": [
+        [
+          {
+            "node": "Webhook: Freigabe-Antwort",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Freigabe-Antwort": {
+      "main": [
+        [
+          {
+            "node": "If: Freigabe erteilt?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If: Freigabe erteilt?": {
+      "main": [
+        [
+          {
+            "node": "Respond: Freigabe bestätigt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Abgelehnt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond: Freigabe bestätigt": {
+      "main": [
+        [
+          {
+            "node": "Instagram: Container erstellen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Instagram: Container erstellen": {
+      "main": [
+        [
+          {
+            "node": "Instagram: Post veröffentlichen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Instagram: Post veröffentlichen": {
+      "main": [
+        [
+          {
+            "node": "Email: Erfolgsbestätigung",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 2,
+  "updatedAt": "2024-11-22T00:00:00.000Z",
+  "versionId": "1"
+}

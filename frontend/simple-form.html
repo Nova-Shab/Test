@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Instagram Content Creator</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 600px;
+            width: 100%;
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            opacity: 0.9;
+            font-size: 16px;
+        }
+
+        .form-container {
+            padding: 40px 30px;
+        }
+
+        .form-group {
+            margin-bottom: 25px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            color: #333;
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .required {
+            color: #e74c3c;
+        }
+
+        input[type="text"],
+        input[type="email"],
+        select,
+        textarea {
+            width: 100%;
+            padding: 12px 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 15px;
+            transition: border-color 0.3s;
+            font-family: inherit;
+        }
+
+        input[type="text"]:focus,
+        input[type="email"]:focus,
+        select:focus,
+        textarea:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 80px;
+        }
+
+        .help-text {
+            font-size: 13px;
+            color: #666;
+            margin-top: 5px;
+        }
+
+        .submit-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 16px;
+            font-weight: 600;
+            border-radius: 8px;
+            cursor: pointer;
+            width: 100%;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .submit-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .submit-btn:active {
+            transform: translateY(0);
+        }
+
+        .submit-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .message {
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: none;
+        }
+
+        .message.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .message.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .message.show {
+            display: block;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .loading.show {
+            display: block;
+        }
+
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .feature-list {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 20px;
+            margin-top: 30px;
+        }
+
+        .feature-list h3 {
+            color: #333;
+            margin-bottom: 15px;
+            font-size: 18px;
+        }
+
+        .feature-list ul {
+            list-style: none;
+            padding-left: 0;
+        }
+
+        .feature-list li {
+            padding: 8px 0;
+            color: #666;
+            font-size: 14px;
+        }
+
+        .feature-list li:before {
+            content: "✓ ";
+            color: #667eea;
+            font-weight: bold;
+            margin-right: 8px;
+        }
+
+        @media (max-width: 600px) {
+            .header h1 {
+                font-size: 24px;
+            }
+
+            .form-container {
+                padding: 30px 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎨 Instagram Content Creator</h1>
+            <p>KI-gestützte Content-Erstellung für Instagram</p>
+        </div>
+
+        <div class="form-container">
+            <div id="message" class="message"></div>
+
+            <div id="loading" class="loading">
+                <div class="spinner"></div>
+                <p>Content wird erstellt... Dies kann 30-60 Sekunden dauern.</p>
+            </div>
+
+            <form id="contentForm">
+                <div class="form-group">
+                    <label for="thema">
+                        Thema <span class="required">*</span>
+                    </label>
+                    <input
+                        type="text"
+                        id="thema"
+                        name="thema"
+                        placeholder="z.B. Nachhaltigkeit im Büro"
+                        required
+                    >
+                    <div class="help-text">Hauptthema deines Contents</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="tonalitaet">
+                        Tonalität <span class="required">*</span>
+                    </label>
+                    <select id="tonalitaet" name="tonalitaet" required>
+                        <option value="">Bitte wählen...</option>
+                        <option value="professionell">Professionell</option>
+                        <option value="locker">Locker & Freundlich</option>
+                        <option value="humorvoll">Humorvoll</option>
+                        <option value="inspirierend">Inspirierend</option>
+                        <option value="informativ">Informativ</option>
+                        <option value="emotional">Emotional</option>
+                    </select>
+                    <div class="help-text">Wie soll dein Content klingen?</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="botschaft">
+                        Kernbotschaft <span class="required">*</span>
+                    </label>
+                    <textarea
+                        id="botschaft"
+                        name="botschaft"
+                        placeholder="z.B. Kleine Schritte können großen Unterschied machen"
+                        required
+                    ></textarea>
+                    <div class="help-text">Was soll deine Zielgruppe mitnehmen?</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="ziel">
+                        Ziel <span class="required">*</span>
+                    </label>
+                    <select id="ziel" name="ziel" required>
+                        <option value="">Bitte wählen...</option>
+                        <option value="Awareness">Awareness (Bekanntheit)</option>
+                        <option value="Engagement">Engagement (Interaktion)</option>
+                        <option value="Traffic">Traffic (Website-Besuche)</option>
+                        <option value="Conversion">Conversion (Verkauf)</option>
+                        <option value="Community">Community Building</option>
+                        <option value="Education">Education (Bildung)</option>
+                    </select>
+                    <div class="help-text">Was möchtest du mit diesem Post erreichen?</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="format">
+                        Format <span class="required">*</span>
+                    </label>
+                    <select id="format" name="format" required>
+                        <option value="">Bitte wählen...</option>
+                        <option value="single-image">Einzelbild (Feed Post)</option>
+                        <option value="carousel">Carousel (Mehrere Bilder)</option>
+                        <option value="reel">Reel (Kurzvideo)</option>
+                        <option value="story">Story</option>
+                    </select>
+                    <div class="help-text">In welchem Format soll der Content erscheinen?</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="keywords">
+                        Keywords <span class="required">*</span>
+                    </label>
+                    <input
+                        type="text"
+                        id="keywords"
+                        name="keywords"
+                        placeholder="z.B. Nachhaltigkeit, Büro, Umwelt, Tipps"
+                        required
+                    >
+                    <div class="help-text">Kommagetrennte Schlagwörter für bessere Ergebnisse</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="email">
+                        E-Mail-Adresse <span class="required">*</span>
+                    </label>
+                    <input
+                        type="email"
+                        id="email"
+                        name="email"
+                        placeholder="deine@email.com"
+                        required
+                    >
+                    <div class="help-text">Für Freigabe-Benachrichtigung</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="instagramUserId">
+                        Instagram User ID <span class="required">*</span>
+                    </label>
+                    <input
+                        type="text"
+                        id="instagramUserId"
+                        name="instagramUserId"
+                        placeholder="z.B. 17841405793187218"
+                        required
+                    >
+                    <div class="help-text">
+                        Deine Instagram Business Account ID
+                        <a href="https://developers.facebook.com/tools/explorer/" target="_blank">
+                            (Hier finden)
+                        </a>
+                    </div>
+                </div>
+
+                <button type="submit" class="submit-btn">
+                    ✨ Content erstellen lassen
+                </button>
+            </form>
+
+            <div class="feature-list">
+                <h3>🚀 Was passiert als nächstes?</h3>
+                <ul>
+                    <li>KI erstellt maßgeschneiderten Content basierend auf deinen Angaben</li>
+                    <li>Du erhältst eine E-Mail mit Vorschau (ca. 1-2 Minuten)</li>
+                    <li>Prüfe und gib den Content frei</li>
+                    <li>Automatische Veröffentlichung auf Instagram</li>
+                    <li>Bestätigung per E-Mail nach erfolgreichem Posting</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // WICHTIG: Ersetze diese URL mit deiner echten n8n Webhook-URL
+        const WEBHOOK_URL = 'https://your-n8n-instance.com/webhook/content-creation';
+
+        const form = document.getElementById('contentForm');
+        const message = document.getElementById('message');
+        const loading = document.getElementById('loading');
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            // Hide previous messages
+            message.classList.remove('show', 'success', 'error');
+            loading.classList.add('show');
+
+            // Get form data
+            const formData = new FormData(form);
+            const data = Object.fromEntries(formData.entries());
+
+            try {
+                const response = await fetch(WEBHOOK_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await response.json();
+
+                loading.classList.remove('show');
+
+                if (response.ok && result.status === 'success') {
+                    message.textContent = '✅ ' + result.message;
+                    message.classList.add('success', 'show');
+                    form.reset();
+
+                    // Scroll to message
+                    message.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                } else {
+                    throw new Error(result.message || 'Ein Fehler ist aufgetreten');
+                }
+            } catch (error) {
+                loading.classList.remove('show');
+                message.textContent = '❌ Fehler: ' + error.message;
+                message.classList.add('error', 'show');
+
+                console.error('Error:', error);
+            }
+        });
+
+        // Auto-hide message after 10 seconds
+        const observer = new MutationObserver((mutations) => {
+            mutations.forEach((mutation) => {
+                if (mutation.target.classList.contains('show')) {
+                    setTimeout(() => {
+                        message.classList.remove('show');
+                    }, 10000);
+                }
+            });
+        });
+
+        observer.observe(message, { attributes: true, attributeFilter: ['class'] });
+
+        // Instagram User ID Helper
+        document.getElementById('instagramUserId').addEventListener('focus', function() {
+            if (!this.value) {
+                this.placeholder = 'Tipp: Graph API Explorer → GET /{page-id}?fields=instagram_business_account';
+            }
+        });
+
+        document.getElementById('instagramUserId').addEventListener('blur', function() {
+            this.placeholder = 'z.B. 17841405793187218';
+        });
+    </script>
+</body>
+</html>
