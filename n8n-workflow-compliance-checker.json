@@ -1,0 +1,130 @@
+{
+  "name": "Regulatory Compliance Checker",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "compliance-check",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "webhookId": "compliance-check-webhook"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Hard-coded rulesets for demo purposes\nconst rulesets = {\n  \"EU AI Act (demo)\": [\n    { id: \"AI-ACT-1\", text: \"High-risk AI systems must have a documented risk management system in place\" },\n    { id: \"AI-ACT-2\", text: \"Data governance and data management practices must be documented and followed\" },\n    { id: \"AI-ACT-3\", text: \"Technical documentation must be maintained and kept up-to-date\" },\n    { id: \"AI-ACT-4\", text: \"Transparency obligations must be fulfilled, including user information about AI system\" },\n    { id: \"AI-ACT-5\", text: \"Human oversight measures must be designed and implemented\" }\n  ],\n  \"GDPR (demo)\": [\n    { id: \"GDPR-5\", text: \"Personal data must be processed lawfully, fairly and in a transparent manner\" },\n    { id: \"GDPR-6\", text: \"Personal data must be collected for specified, explicit and legitimate purposes\" },\n    { id: \"GDPR-13\", text: \"Information about data processing must be provided to data subjects at collection time\" },\n    { id: \"GDPR-25\", text: \"Data protection by design and by default must be implemented\" },\n    { id: \"GDPR-32\", text: \"Appropriate technical and organizational security measures must be implemented\" }\n  ],\n  \"ISO 9001 (demo)\": [\n    { id: \"ISO-4.1\", text: \"Organization context and interested parties must be determined and understood\" },\n    { id: \"ISO-5.2\", text: \"Quality policy must be established, documented and communicated\" },\n    { id: \"ISO-7.5\", text: \"Documented information must be controlled, including creation, update and distribution\" },\n    { id: \"ISO-8.1\", text: \"Operational planning and control must be implemented\" },\n    { id: \"ISO-9.1\", text: \"Monitoring, measurement, analysis and evaluation must be planned and implemented\" }\n  ]\n};\n\nconst regulation = $input.item.json.regulation || $input.item.json.body.regulation;\nconst documentText = $input.item.json.documentText || $input.item.json.body.documentText;\nconst fileName = $input.item.json.fileName || $input.item.json.body.fileName;\nconst language = $input.item.json.language || $input.item.json.body.language || 'en';\n\nconst ruleset = rulesets[regulation] || [];\n\nif (ruleset.length === 0) {\n  throw new Error(`Unknown regulation: ${regulation}. Available: ${Object.keys(rulesets).join(', ')}`);\n}\n\n// Format ruleset as readable text for AI\nconst rulesetText = ruleset.map((rule, idx) => \n  `${idx + 1}. [${rule.id}] ${rule.text}`\n).join('\\n');\n\nreturn {\n  json: {\n    documentText: documentText,\n    regulation: regulation,\n    fileName: fileName,\n    language: language,\n    ruleset: ruleset,\n    rulesetText: rulesetText\n  }\n};"
+      },
+      "name": "Load Regulation Ruleset",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4-turbo-preview",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an expert regulatory compliance auditor with deep knowledge of legal frameworks, standards, and best practices. Analyze the provided document against the specified regulatory requirements and return a structured compliance assessment.\n\nYour task:\n1. Read the document text carefully\n2. Compare it against each requirement in the provided ruleset\n3. Identify any deviations, missing information, or insufficient implementations\n4. Assess overall compliance level (0-100 score)\n5. Provide actionable recommendations\n\nIMPORTANT: Return ONLY valid JSON in this exact format (no markdown, no extra text):\n{\n  \"overallSummary\": \"Brief 2-3 sentence summary of the document's compliance status\",\n  \"complianceScore\": <number between 0-100>,\n  \"deviations\": [\n    {\n      \"requirementId\": \"<requirement ID from ruleset>\",\n      \"requirementText\": \"<full requirement text>\",\n      \"status\": \"ok | missing | insufficient\",\n      \"severity\": \"low | medium | high\",\n      \"shortExplanation\": \"Clear explanation of what is missing or insufficient (1-2 sentences)\",\n      \"suggestedAction\": \"Specific action to achieve compliance (1-2 sentences)\"\n    }\n  ]\n}\n\nGuidelines:\n- Be strict but fair in your assessment\n- If a requirement is fully addressed, set status to \"ok\" and severity to \"low\"\n- Only mark as \"missing\" if requirement is completely unaddressed\n- Mark as \"insufficient\" if partially addressed but needs improvement\n- Severity: \"high\" = legal risk/critical gap, \"medium\" = important improvement needed, \"low\" = minor enhancement or already compliant\n- Include ALL requirements in deviations array (even those with status \"ok\")\n- ComplianceScore: Calculate as percentage of requirements with status \"ok\""
+            },
+            {
+              "role": "user",
+              "content": "=DOCUMENT FILENAME: {{ $json.fileName }}\nREGULATION FRAMEWORK: {{ $json.regulation }}\nLANGUAGE: {{ $json.language }}\n\nREGULATORY REQUIREMENTS TO CHECK:\n{{ $json.rulesetText }}\n\n--- DOCUMENT TEXT TO ANALYZE ---\n{{ $json.documentText }}\n--- END DOCUMENT TEXT ---\n\nPlease analyze this document against the requirements and return the compliance assessment in JSON format."
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 2000
+        },
+        "requestOptions": {}
+      },
+      "name": "Analyze Compliance with AI",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [680, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "// Parse AI response and ensure valid JSON format\nlet aiResponse = $input.item.json.output || $input.item.json.message?.content || $input.item.json;\n\nif (typeof aiResponse === 'string') {\n  // Remove markdown code blocks if present\n  aiResponse = aiResponse.replace(/```json\\n?/g, '').replace(/```\\n?/g, '').trim();\n  try {\n    aiResponse = JSON.parse(aiResponse);\n  } catch (e) {\n    throw new Error('AI response is not valid JSON: ' + aiResponse);\n  }\n}\n\n// Validate required fields\nif (!aiResponse.overallSummary || typeof aiResponse.complianceScore !== 'number' || !Array.isArray(aiResponse.deviations)) {\n  throw new Error('AI response missing required fields: ' + JSON.stringify(aiResponse));\n}\n\nreturn {\n  json: aiResponse\n};"
+      },
+      "name": "Parse AI Response",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1120, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Load Regulation Ruleset",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Regulation Ruleset": {
+      "main": [
+        [
+          {
+            "node": "Analyze Compliance with AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Compliance with AI": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {},
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2025-11-22T00:00:00.000Z",
+  "versionId": "1"
+}
